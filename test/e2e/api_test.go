@@ -78,8 +78,10 @@ func TestGetFeatureFlags(t *testing.T) {
 	assert.Empty(t, resp.Features)
 	assert.True(t, resp.FeatureFlagsID == featureFlagsID)
 
-	ra, _ = strconv.ParseInt(resp.FeatureFlagsID, 10, 64)
-	assert.True(t, ra > requestedAt)
+	// The time of an empty response must not go back
+	ra, err = strconv.ParseInt(resp.RequestedAt, 10, 64)
+	assert.NoError(t, err)
+	assert.GreaterOrEqual(t, ra, requestedAt)
 	assert.False(t, resp.ForceUpdate)
 }
 
@@ -116,9 +118,16 @@ func TestGetSegmentUsers(t *testing.T) {
 
 	time.Sleep(time.Second)
 
-	// Use the `segmentIDs` and `requestedAt` to get an empty response
+	// Use the `segmentIDs` and `requestedAt` to get an empty response.
+	// List every segment of the first response, as the SDK does with the segments it holds.
+	// The server sends the segment of a holdout group again, whatever its age,
+	// as long as the request doesn't list it.
 	randomID := "random-id"
-	segmentIDs = []string{resp.SegmentUsers[0].SegmentID, randomID}
+	segmentIDs = make([]string, 0, len(resp.SegmentUsers)+1)
+	for _, su := range resp.SegmentUsers {
+		segmentIDs = append(segmentIDs, su.SegmentID)
+	}
+	segmentIDs = append(segmentIDs, randomID)
 	ra, err = strconv.ParseInt(resp.RequestedAt, 10, 64)
 	assert.NoError(t, err)
 	deadline = time.Now().Add(30 * time.Second)
