@@ -79,6 +79,22 @@ const (
 	ruleBasedSegmentDefaultVariation = "value-1"
 	ruleBasedSegmentMatchedVariation = "value-2"
 	ruleBasedSegmentListedUserID     = "bucketeer-go-server-user-id-3" // Uploaded to the segment's user list on the console
+
+	// Holdout group tests
+	//
+	// These tests require the following fixtures to be configured in the test environment
+	// (Bucketeer server 2.4.0 or later):
+	//
+	// Flag "feature-go-server-e2e-holdout" (string):
+	//   - Enabled, with the tag "go-server"
+	//   - A fixed default strategy, and no targeting rule
+	//
+	// Holdout group "Holdout for E2E tests", which the e2e tests of all the SDKs share:
+	//   - In the RUNNING status. It is set up by hand on the console and stops on 2030/03/04
+	//   - SEGMENT assignment, with a segment that has the user bucketeer-go-holdout-user-id-1
+	//   - Targets the flag with a holdout variation that is not the variation of the default strategy
+	featureIDHoldout = "feature-go-server-e2e-holdout"
+	holdoutUserID    = "bucketeer-go-holdout-user-id-1" // Uploaded to the segment's user list on the console
 )
 
 var (

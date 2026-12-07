@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,50 +22,14 @@ import (
 
 // Holdout group tests
 //
-// A holdout group is not a permanent fixture: it has a stop date, only one group can serve
-// per environment, and it can only be created with the web API. So these tests are skipped
-// unless -holdout-feature-id is passed, and they are not part of `make e2e`.
-//
-// They require the following in the test environment (Bucketeer server 2.4.0 or later):
-//
-// Flag passed with -holdout-feature-id (string):
-//   - Enabled, with the tag "go-server"
-//   - A fixed default strategy, and no targeting rule
-//
-// Holdout group in the RUNNING status:
-//   - Targets the flag with a holdout variation that is not the variation of the default strategy
-//   - HASH: a percentage large enough to hold out some of the holdoutUsers users (20% is plenty)
-//   - SEGMENT: a segment that no flag rule references. Pass one of its users with
-//     -holdout-segment-user-id
-//
-// Run them with the following. The API endpoint is the host only, without the scheme:
-//
-//	go test -v -race -count=1 ./test/e2e/ -run 'TestHoldout' -args \
-//	  -api-key=${API_KEY} -api-key-server=${API_KEY_SERVER} -api-endpoint=${API_ENDPOINT} \
-//	  -holdout-feature-id=<flag ID>
-//
-// After the group is stopped, pass -holdout-serving=false to verify that nobody is held out.
+// See main_test.go for the flag and holdout group fixtures configuration.
 //
 // The tests verify that the server accepts the evaluation events, not what it stores.
 // Check on the backend that the stored events have the HOLDOUT reason and the holdout group ID.
-var (
-	holdoutFeatureID = flag.String(
-		"holdout-feature-id", "",
-		"ID of a flag targeted by the holdout group. The holdout tests are skipped when it is empty",
-	)
-	holdoutSegmentUserID = flag.String(
-		"holdout-segment-user-id", "",
-		"ID of a user in the segment of the holdout group, for a group with the SEGMENT assignment",
-	)
-	holdoutServing = flag.Bool(
-		"holdout-serving", true,
-		"false when no holdout group targets the flag, to verify that nobody is held out",
-	)
-)
-
 const (
-	// The number of users evaluated locally and by the server
-	holdoutUsers = 300
+	// The number of users outside the segment of the group.
+	// They are evaluated locally and by the server, next to holdoutUserID
+	holdoutUsers = 10
 	// A holdout change reaches the gateway within seconds.
 	// The worst case is a missed cache refresh and an expired in-memory cache.
 	holdoutPropagationTimeout = 150 * time.Second
@@ -159,15 +122,8 @@ func requireHoldoutTarget(t *testing.T, target *holdoutTarget) {
 	require.Contains(t, []string{"RUNNING", "ANALYSIS"}, group.Status)
 	require.Equal(t, group.ID, feature.HoldoutGroupID)
 	require.NotEmpty(t, feature.HoldoutVariationID)
-	switch group.AssignmentType {
-	case "HASH":
-		require.NotEmpty(t, group.SamplingSeed)
-		require.Greater(t, group.Percentage, float64(0))
-	case "SEGMENT":
-		require.NotEmpty(t, group.SegmentID)
-	default:
-		require.Failf(t, "unknown assignment type", "assignmentType: %q", group.AssignmentType)
-	}
+	require.Equal(t, "SEGMENT", group.AssignmentType)
+	require.NotEmpty(t, group.SegmentID)
 }
 
 // getServerEvaluation returns the evaluation of the server, which is what the local evaluation must match.
@@ -198,9 +154,7 @@ func getServerEvaluation(t *testing.T, client api.Client, featureID string, u *u
 func newHoldoutUsers(t *testing.T) []*user.User {
 	t.Helper()
 	users := make([]*user.User, 0, holdoutUsers+1)
-	if *holdoutSegmentUserID != "" {
-		users = append(users, newUser(t, *holdoutSegmentUserID))
-	}
+	users = append(users, newUser(t, holdoutUserID))
 	for i := 0; i < holdoutUsers; i++ {
 		users = append(users, newUser(t, fmt.Sprintf("bucketeer-go-server-holdout-user-id-%d", i)))
 	}
@@ -229,12 +183,9 @@ func newHoldoutLocalSDK(t *testing.T, ctx context.Context) bucketeer.SDK {
 }
 
 // TestHoldoutLocalEvaluationMatchesServer evaluates the same users locally and on the server.
-// The server decides who is held out, so the test doesn't need to know the sampling seed of the group.
+// The server decides who is held out, and the local evaluation must agree with it for every user.
 func TestHoldoutLocalEvaluationMatchesServer(t *testing.T) {
-	if *holdoutFeatureID == "" {
-		t.Skip("-holdout-feature-id is not set")
-	}
-	featureID := *holdoutFeatureID
+	featureID := featureIDHoldout
 	ctx := context.Background()
 
 	// The group reaches the SDK in the GetFeatureFlags response
@@ -242,9 +193,9 @@ func TestHoldoutLocalEvaluationMatchesServer(t *testing.T) {
 	var targetErr error
 	delivered := assert.Eventually(t, func() bool {
 		target, targetErr = findHoldoutTarget(t, featureID)
-		return targetErr == nil && (target != nil) == *holdoutServing
+		return targetErr == nil && target != nil
 	}, holdoutPropagationTimeout, 2*time.Second,
-		"GetFeatureFlags must deliver a holdout group that targets %s: %t", featureID, *holdoutServing)
+		"GetFeatureFlags must deliver a holdout group that targets %s", featureID)
 	if !delivered {
 		// Tell a request that fails from a response without the group,
 		// and a group the server doesn't send from a group the SDK doesn't decode
@@ -252,10 +203,8 @@ func TestHoldoutLocalEvaluationMatchesServer(t *testing.T) {
 		t.Logf("the holdoutGroups the gateway sends: %s", rawHoldoutGroups(t))
 		t.FailNow()
 	}
-	if *holdoutServing {
-		requireHoldoutTarget(t, target)
-		t.Logf("holdout group: %+v", target.group)
-	}
+	requireHoldoutTarget(t, target)
+	t.Logf("holdout group: %+v", target.group)
 
 	// The evaluations of the server
 	users := newHoldoutUsers(t)
@@ -275,36 +224,27 @@ func TestHoldoutLocalEvaluationMatchesServer(t *testing.T) {
 	t.Logf("server: %d held-out users, %d other users (%s)",
 		len(heldOut), len(notHeldOut), time.Since(serverStart).Round(time.Second))
 
-	if *holdoutServing {
-		// A run in which the server holds nobody out, or everybody, proves nothing
-		require.NotEmpty(t, heldOut, "the server holds no user out")
-		require.NotEmpty(t, notHeldOut, "the server holds every user out")
-		for _, u := range heldOut {
-			evaluation := expected[u.ID]
-			require.Equal(t, target.group.ID, evaluation.Reason.HoldoutGroupID, "userID: %s", u.ID)
-			require.Equal(t, target.feature.HoldoutVariationID, evaluation.VariationID, "userID: %s", u.ID)
-		}
-		if *holdoutSegmentUserID != "" {
-			require.Equal(t, "SEGMENT", target.group.AssignmentType)
-			require.Equal(t, model.ReasonHoldout, expected[*holdoutSegmentUserID].Reason.Type,
-				"the server doesn't hold the user of the segment out: %s", *holdoutSegmentUserID)
-		}
-	} else {
-		require.Empty(t, heldOut, "the server still holds users out")
+	// A run in which the server holds nobody out, or everybody, proves nothing
+	require.NotEmpty(t, heldOut, "the server holds no user out")
+	require.NotEmpty(t, notHeldOut, "the server holds every user out")
+	require.Equal(t, model.ReasonHoldout, expected[holdoutUserID].Reason.Type,
+		"the server doesn't hold the user of the segment out: %s", holdoutUserID)
+	for _, u := range heldOut {
+		evaluation := expected[u.ID]
+		require.Equal(t, target.group.ID, evaluation.Reason.HoldoutGroupID, "userID: %s", u.ID)
+		require.Equal(t, target.feature.HoldoutVariationID, evaluation.VariationID, "userID: %s", u.ID)
 	}
 
 	// The local evaluation
 	sdk := newHoldoutLocalSDK(t, ctx)
 	waitForLocalCacheReady(ctx, t, sdk, users[0], featureID)
-	if *holdoutServing {
-		// The SDK polls the flags and the segment users separately,
-		// so wait until it holds the group, and the segment of a SEGMENT group
-		require.Eventually(t, func() bool {
-			details := sdk.StringVariationDetails(ctx, heldOut[0], featureID, "default")
-			return details.Reason == model.EvaluationReasonHoldout
-		}, holdoutPropagationTimeout, time.Second,
-			"the local evaluation doesn't hold the user out: %s", heldOut[0].ID)
-	}
+	// The SDK polls the flags and the segment users separately,
+	// so wait until it holds the group and its segment
+	require.Eventually(t, func() bool {
+		details := sdk.StringVariationDetails(ctx, heldOut[0], featureID, "default")
+		return details.Reason == model.EvaluationReasonHoldout
+	}, holdoutPropagationTimeout, time.Second,
+		"the local evaluation doesn't hold the user out: %s", heldOut[0].ID)
 	mismatches := 0
 	for _, u := range users {
 		evaluation := expected[u.ID]
@@ -337,14 +277,9 @@ func TestHoldoutLocalEvaluationMatchesServer(t *testing.T) {
 
 	// The remote evaluation of the SDK reports the reason of the server
 	remoteSDK := newSDK(t, ctx)
-	check := notHeldOut[0]
-	expectedReason := model.EvaluationReason(expected[check.ID].Reason.Type)
-	if *holdoutServing {
-		check = heldOut[0]
-		expectedReason = model.EvaluationReasonHoldout
-	}
+	check := heldOut[0]
 	details := remoteSDK.StringVariationDetails(ctx, check, featureID, "default")
-	assert.Equal(t, expectedReason, details.Reason, "userID: %s", check.ID)
+	assert.Equal(t, model.EvaluationReasonHoldout, details.Reason, "userID: %s", check.ID)
 	assert.Equal(t, expected[check.ID].VariationID, details.VariationID, "userID: %s", check.ID)
 	require.NoError(t, remoteSDK.Close(ctx))
 }
