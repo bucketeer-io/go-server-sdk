@@ -4,9 +4,13 @@ name: security-fix
 # release app so the pull request starts CI. One pull request per dependency.
 # The work is done by bucketeer-io/bucketeer's security-fix action.
 #
-# A patch is auto-merged by security-auto-merge.yaml; anything else is left
-# for a person. security-fix-notify.yaml posts to Slack when a fix needs
-# review, is merged, or is closed without merging.
+# A patch or a minor fix is opened and auto-merged by security-auto-merge.yaml.
+# A fix the bot cannot make (a major, the next Go minor, a large 0.x jump) is
+# reported to Slack for a person instead.
+#
+# Slack, from the action: after the daily scan, a message with @here only when
+# something needs a person, and every Monday a summary of the last week.
+# security-fix-notify.yaml posts when a fix is closed without merging.
 on:
   workflow_run:
     workflows: ["security-scan"]
@@ -17,14 +21,14 @@ on:
         description: "Print the pull requests that would be opened, without opening them"
         type: boolean
         default: false
+      report:
+        description: "Slack messages to send now: the daily problems, the weekly summary, or none"
+        type: choice
+        options: [none, daily, weekly, both]
+        default: none
 
 permissions:
   contents: read
-
-# Runs that open pull requests share one group so two never push at once.
-concurrency:
-  group: security-fix
-  cancel-in-progress: false
 
 jobs:
   open-prs:
@@ -35,25 +39,58 @@ jobs:
       github.event.workflow_run.conclusion != 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Runs that open pull requests share one group so two never push at once.
+    # A dry run opens nothing, so it gets a group of its own and cannot take
+    # the place of a waiting run that does.
+    concurrency:
+      group: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && format('security-fix-dry-run-{0}', github.run_id) || 'security-fix' }}
+      cancel-in-progress: false
     permissions:
       contents: read
       security-events: read
     steps:
-      - uses: bucketeer-io/bucketeer/.github/actions/security-fix@aa3828e21dae6c9b69b79ad3dfc66591abea9398
+      - uses: bucketeer-io/bucketeer/.github/actions/security-fix@cd58dadd7dd5e9155d5e2aa8723e2d8ec8123185
         with:
           app-client-id: ${{ secrets.RELEASE_BOT_APP_ID }}
           app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL_DEV_OPS_CI }}
+          report: none
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+  # The Slack messages, outside the concurrency group above: GitHub keeps one
+  # waiting run per group and cancels it for a newer one, which would drop the
+  # daily problems or the Monday summary. This reads the same findings
+  # without opening anything. Only the scheduled scan sends messages.
+  report:
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.report != 'none') ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.head_branch == 'master' &&
+      github.event.workflow_run.conclusion != 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - uses: bucketeer-io/bucketeer/.github/actions/security-fix@cd58dadd7dd5e9155d5e2aa8723e2d8ec8123185
+        with:
+          app-client-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL_DEV_OPS_CI }}
+          report: ${{ github.event_name == 'workflow_dispatch' && inputs.report || 'auto' }}
+          dry-run: "true"
 
   # A separate job, so a failed checkout or a timeout is reported too.
   notify-failure-to-slack:
-    needs: open-prs
+    needs: [open-prs, report]
     if: ${{ failure() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - uses: bucketeer-io/bucketeer/.github/actions/security-notify@aa3828e21dae6c9b69b79ad3dfc66591abea9398
+      - uses: bucketeer-io/bucketeer/.github/actions/security-notify@cd58dadd7dd5e9155d5e2aa8723e2d8ec8123185
         with:
           slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL_DEV_OPS_CI }}
           fix-run-failed: "true"

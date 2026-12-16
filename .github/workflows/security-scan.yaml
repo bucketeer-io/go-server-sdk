@@ -2,8 +2,9 @@ name: security-scan
 
 # Full dependency scan of the default branch. The scan itself lives in
 # bucketeer-io/bucketeer's security-scan-shared.yaml, which the other
-# bucketeer-io repositories call too; see that file for what it scans and
-# when it posts to Slack.
+# bucketeer-io repositories call too; see that file for what it scans. It only
+# posts to Slack when the scan itself is broken; security-fix.yaml reports the
+# findings.
 on:
   schedule:
     - cron: "0 1 * * *" # 10:00 JST, every day
@@ -22,27 +23,23 @@ on:
       - "osv-scanner.toml"
       - ".github/workflows/security-scan.yaml"
   workflow_dispatch:
-    inputs:
-      send_all_clear:
-        description: "Post the all-clear message if the scan is clean"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
+# A newer scan cancels an older one, but never the scheduled scan: the
+# security-fix workflow skips a cancelled scan, and the scheduled one is the
+# only scan that sends the daily problems and the Monday summary.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'schedule' || 'other' }}
   cancel-in-progress: true
 
 jobs:
   scan:
-    uses: bucketeer-io/bucketeer/.github/workflows/security-scan-shared.yaml@aa3828e21dae6c9b69b79ad3dfc66591abea9398
+    uses: bucketeer-io/bucketeer/.github/workflows/security-scan-shared.yaml@cd58dadd7dd5e9155d5e2aa8723e2d8ec8123185
     permissions:
       actions: read
       contents: read
       security-events: write
-    with:
-      send-all-clear: ${{ github.event_name == 'workflow_dispatch' && inputs.send_all_clear }}
     secrets:
       slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL_DEV_OPS_CI }}
