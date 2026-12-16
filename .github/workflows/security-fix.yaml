@@ -35,7 +35,6 @@ jobs:
     if: >-
       ${{ github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' &&
-      github.event.workflow_run.event == 'schedule' &&
       github.event.workflow_run.head_branch == 'master' &&
       github.event.workflow_run.conclusion != 'cancelled') }}
     runs-on: ubuntu-latest
@@ -66,6 +65,7 @@ jobs:
     if: >-
       ${{ (github.event_name == 'workflow_dispatch' && inputs.report != 'none') ||
       (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'schedule' &&
       github.event.workflow_run.head_branch == 'master' &&
       github.event.workflow_run.conclusion != 'cancelled') }}
     runs-on: ubuntu-latest
