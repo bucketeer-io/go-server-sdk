@@ -1,0 +1,48 @@
+name: security-scan
+
+# Full dependency scan of the default branch. The scan itself lives in
+# bucketeer-io/bucketeer's security-scan-shared.yaml, which the other
+# bucketeer-io repositories call too; see that file for what it scans and
+# when it posts to Slack.
+on:
+  schedule:
+    - cron: "0 1 * * *" # 10:00 JST, every day
+  push:
+    branches:
+      - master
+    # The daily run covers everything else, so a push only triggers a scan
+    # when it can change the result for a reason other than a new advisory.
+    paths:
+      - "**/go.mod"
+      - "**/go.sum"
+      - "**/yarn.lock"
+      - "**/package-lock.json"
+      - "**/pnpm-lock.yaml"
+      - ".trivyignore"
+      - "osv-scanner.toml"
+      - ".github/workflows/security-scan.yaml"
+  workflow_dispatch:
+    inputs:
+      send_all_clear:
+        description: "Post the all-clear message if the scan is clean"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    uses: bucketeer-io/bucketeer/.github/workflows/security-scan-shared.yaml@aa3828e21dae6c9b69b79ad3dfc66591abea9398
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    with:
+      send-all-clear: ${{ github.event_name == 'workflow_dispatch' && inputs.send_all_clear }}
+    secrets:
+      slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL_DEV_OPS_CI }}
