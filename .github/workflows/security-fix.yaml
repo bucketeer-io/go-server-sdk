@@ -4,9 +4,13 @@ name: security-fix
 # release app so the pull request starts CI. One pull request per dependency.
 # The work is done by bucketeer-io/bucketeer's security-fix action.
 #
-# A patch is auto-merged by security-auto-merge.yaml; anything else is left
-# for a person. security-fix-notify.yaml posts to Slack when a fix needs
-# review, is merged, or is closed without merging.
+# A patch or a minor fix is opened and auto-merged by security-auto-merge.yaml.
+# A fix the bot cannot make (a major, the next Go minor, a large 0.x jump) is
+# reported to Slack for a person instead.
+#
+# Slack, from the action: after the daily scan, a message with @here only when
+# something needs a person, and every Monday a summary of the last week.
+# security-fix-notify.yaml posts when a fix is closed without merging.
 on:
   workflow_run:
     workflows: ["security-scan"]
@@ -17,6 +21,11 @@ on:
         description: "Print the pull requests that would be opened, without opening them"
         type: boolean
         default: false
+      report:
+        description: "Slack messages to send now: the daily problems, the weekly summary, or none"
+        type: choice
+        options: [none, daily, weekly, both]
+        default: none
 
 permissions:
   contents: read
@@ -39,10 +48,12 @@ jobs:
       contents: read
       security-events: read
     steps:
-      - uses: bucketeer-io/bucketeer/.github/actions/security-fix@aa3828e21dae6c9b69b79ad3dfc66591abea9398
+      - uses: bucketeer-io/bucketeer/.github/actions/security-fix@cd58dadd7dd5e9155d5e2aa8723e2d8ec8123185
         with:
           app-client-id: ${{ secrets.RELEASE_BOT_APP_ID }}
           app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL_DEV_OPS_CI }}
+          report: ${{ github.event_name == 'workflow_dispatch' && inputs.report || 'auto' }}
           dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 
   # A separate job, so a failed checkout or a timeout is reported too.
@@ -53,7 +64,7 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - uses: bucketeer-io/bucketeer/.github/actions/security-notify@aa3828e21dae6c9b69b79ad3dfc66591abea9398
+      - uses: bucketeer-io/bucketeer/.github/actions/security-notify@cd58dadd7dd5e9155d5e2aa8723e2d8ec8123185
         with:
           slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL_DEV_OPS_CI }}
           fix-run-failed: "true"
