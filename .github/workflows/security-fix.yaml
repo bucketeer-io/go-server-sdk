@@ -30,11 +30,6 @@ on:
 permissions:
   contents: read
 
-# Runs that open pull requests share one group so two never push at once.
-concurrency:
-  group: security-fix
-  cancel-in-progress: false
-
 jobs:
   open-prs:
     if: >-
@@ -44,6 +39,34 @@ jobs:
       github.event.workflow_run.conclusion != 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Runs that open pull requests share one group so two never push at once.
+    concurrency:
+      group: security-fix
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - uses: bucketeer-io/bucketeer/.github/actions/security-fix@cd58dadd7dd5e9155d5e2aa8723e2d8ec8123185
+        with:
+          app-client-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL_DEV_OPS_CI }}
+          report: none
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+  # The Slack messages, outside the concurrency group above: GitHub keeps one
+  # waiting run per group and cancels it for a newer one, which would drop the
+  # daily problems or the Monday summary. This reads the same findings
+  # without opening anything.
+  report:
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.report != 'none') ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_branch == 'master' &&
+      github.event.workflow_run.conclusion != 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       security-events: read
@@ -54,11 +77,11 @@ jobs:
           app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
           slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL_DEV_OPS_CI }}
           report: ${{ github.event_name == 'workflow_dispatch' && inputs.report || 'auto' }}
-          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          dry-run: "true"
 
   # A separate job, so a failed checkout or a timeout is reported too.
   notify-failure-to-slack:
-    needs: open-prs
+    needs: [open-prs, report]
     if: ${{ failure() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
