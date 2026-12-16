@@ -1,0 +1,59 @@
+name: security-fix
+
+# Turns a finding from the daily security-scan into a pull request, using the
+# release app so the pull request starts CI. One pull request per dependency.
+# The work is done by bucketeer-io/bucketeer's security-fix action.
+#
+# A patch is auto-merged by security-auto-merge.yaml; anything else is left
+# for a person. security-fix-notify.yaml posts to Slack when a fix needs
+# review, is merged, or is closed without merging.
+on:
+  workflow_run:
+    workflows: ["security-scan"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the pull requests that would be opened, without opening them"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Runs that open pull requests share one group so two never push at once.
+concurrency:
+  group: security-fix
+  cancel-in-progress: false
+
+jobs:
+  open-prs:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_branch == 'master' &&
+      github.event.workflow_run.conclusion != 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - uses: bucketeer-io/bucketeer/.github/actions/security-fix@aa3828e21dae6c9b69b79ad3dfc66591abea9398
+        with:
+          app-client-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+  # A separate job, so a failed checkout or a timeout is reported too.
+  notify-failure-to-slack:
+    needs: open-prs
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: bucketeer-io/bucketeer/.github/actions/security-notify@aa3828e21dae6c9b69b79ad3dfc66591abea9398
+        with:
+          slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL_DEV_OPS_CI }}
+          fix-run-failed: "true"
