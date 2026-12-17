@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.1](https://github.com/bucketeer-io/go-server-sdk/compare/v1.9.0...v1.9.1) (2026-12-17)
+
+
+### Build System
+
+* **deps:** bump golang.org/x/net from 0.62.0 to 0.64.0 ([#203](https://github.com/bucketeer-io/go-server-sdk/issues/203)) ([f73f8ce](https://github.com/bucketeer-io/go-server-sdk/commit/f73f8cee3e3f0608ae73a3e5cad344b588042864))
+
 ## [1.9.0](https://github.com/bucketeer-io/go-server-sdk/compare/v1.8.0...v1.9.0) (2026-11-20)
 
 
