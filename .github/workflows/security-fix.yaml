@@ -49,7 +49,7 @@ jobs:
       contents: read
       security-events: read
     steps:
-      - uses: bucketeer-io/bucketeer/.github/actions/security-fix@cd58dadd7dd5e9155d5e2aa8723e2d8ec8123185
+      - uses: bucketeer-io/bucketeer/.github/actions/security-fix@db24d648c0e4fd8a23b162720719595c60125bc7
         with:
           app-client-id: ${{ secrets.RELEASE_BOT_APP_ID }}
           app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
@@ -74,7 +74,7 @@ jobs:
       contents: read
       security-events: read
     steps:
-      - uses: bucketeer-io/bucketeer/.github/actions/security-fix@cd58dadd7dd5e9155d5e2aa8723e2d8ec8123185
+      - uses: bucketeer-io/bucketeer/.github/actions/security-fix@db24d648c0e4fd8a23b162720719595c60125bc7
         with:
           app-client-id: ${{ secrets.RELEASE_BOT_APP_ID }}
           app-private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
@@ -90,7 +90,7 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - uses: bucketeer-io/bucketeer/.github/actions/security-notify@cd58dadd7dd5e9155d5e2aa8723e2d8ec8123185
+      - uses: bucketeer-io/bucketeer/.github/actions/security-notify@db24d648c0e4fd8a23b162720719595c60125bc7
         with:
           slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL_DEV_OPS_CI }}
           fix-run-failed: "true"
