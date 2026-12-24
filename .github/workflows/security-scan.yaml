@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   scan:
-    uses: bucketeer-io/bucketeer/.github/workflows/security-scan-shared.yaml@aacf9e26ff6cb0335848c6e7076d2ac309435fcc
+    uses: bucketeer-io/bucketeer/.github/workflows/security-scan-shared.yaml@8c50edd4a59a36a690aab177bd600b68e9e0dec6
     permissions:
       actions: read
       contents: read
