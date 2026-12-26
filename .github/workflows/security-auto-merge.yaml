@@ -3,7 +3,10 @@ name: security-auto-merge
 # Pull requests opened by the security-fix workflow, patch or minor, and the
 # SHA bumps opened by bucketeer's security-bump workflow. See
 # bucketeer-io/bucketeer's security-auto-merge action.
-on: pull_request
+#
+# pull_request_target runs this file from master, which the release bot key needs.
+# Never check out or run code from the pull request here.
+on: pull_request_target
 
 permissions: {}
 
@@ -11,7 +14,11 @@ jobs:
   # The action waits for every other check except the job with this name.
   security-fix:
     runs-on: ubuntu-latest
-    if: "${{ github.actor == 'bucketeer-release-bot[bot]' && (startsWith(github.event.pull_request.body, 'Security-Fix:') || startsWith(github.event.pull_request.body, 'Security-Bump:')) }}"
+    # The release bot key is only readable from master and v* tags.
+    environment:
+      name: release-bot
+      deployment: false
+    if: "${{ github.actor == 'bucketeer-release-bot[bot]' && github.event.pull_request.user.login == 'bucketeer-release-bot[bot]' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.event.pull_request.body, 'Security-Fix:') || startsWith(github.event.pull_request.body, 'Security-Bump:')) }}"
     permissions:
       checks: read
       contents: write
